@@ -1,0 +1,136 @@
+
+
+# Docker Swarm
+# docker stack deploy -c docker-compose.yaml security-scanning-stack
+# docker stack rm security-scanning-stack
+# (all services use tmpfs — no persistent volumes)
+
+#│   │
+#│   ├── sonarscanner  ──────────────── pushes to sonarqube:9000  https://docs.sonarsource.com/sonarqube-server/analyzing-source-code/scanners/sonarscanner
+#│   │   └── depends on: sonarqube (by env SONAR_HOST_URL)
+#│   │
+#│   ├── sonarqube  :9000 ────────────── UI + analysis engine
+#│   │   └── depends on: postgressonar (jdbc:postgresql://postgressonar:5432)
+#│   │
+#│   ├── postgressonar  ─────────────── DB for sonarqube
+#│   │   └── volume: sonar-db
+#   ./project project code directory
+
+##################################
+networks:
+ security:
+   driver: overlay
+
+
+services:
+
+# https://hub.docker.com/_/sonarqube/tags?page=2
+
+ sonarqube:
+   image: sonarqube:26.11.0.134175-community
+
+   container_name: sonarqube
+   hostname: sonarqube
+
+   environment:
+     SONAR_JDBC_URL: jdbc:postgresql://postgressonar:5432/sonarqube
+     SONAR_JDBC_USERNAME: sonar
+     SONAR_JDBC_PASSWORD: "CHANGE_ME_SONAR_PASSWORD"
+     sonaradminnewpassword: "Sonaradminpassword1!"  <<<<<<<<<<<<<<<<<<<<< minimum 12 characters, at least one uppercase, one lowercase, one digit, and one special character
+     SONAR_TELEMETRY_ENABLE: "false"
+     SONAR_UPDATECENTER_ACTIVATE: "false"
+
+   # background curl changes default admin:admin password so ui skips /account/reset_password
+   entrypoint: ["/bin/bash", "-c"]
+   command:
+     - |
+       (
+         until curl -sf http://127.0.0.1:9000/api/system/status | grep -q '"status":"UP"'; do
+           sleep 26
+         done
+         curl -sf -X POST -u "admin:admin" \
+           http://127.0.0.1:9000/api/users/change_password \
+           --data-urlencode "login=admin" \
+           --data-urlencode "previousPassword=admin" \
+           --data-urlencode "password=$$sonaradminnewpassword" \
+           && echo "admin password changed" \
+           || echo "admin password already changed"
+       ) &
+       exec /opt/sonarqube/docker/entrypoint.sh
+
+   ports:
+     - "9000:9000"
+   networks:
+     - security
+   deploy:
+     replicas: 1
+
+
+
+
+# https://hub.docker.com/r/sonarsource/sonar-scanner-cli/tags 
+
+ sonarscanner:
+
+   # image: sonarsource/sonar-scanner-cli:latest
+   image: sonarsource/sonar-scanner-cli:12.5
+
+   container_name: sonarscanner
+   hostname: sonarscanner
+
+   environment:
+     SONAR_HOST_URL: "http://sonarqube:9000"
+   working_dir: /usr/src
+   entrypoint: ["/bin/sh", "-c"]
+   command:
+     - |
+       # retries until sonarqube is up and admin password is already changed
+       SONAR_TOKEN=""
+       until [ -n "$$SONAR_TOKEN" ]; do
+         echo "waiting for sonarqube..."
+         sleep 58
+         SONAR_TOKEN=$$(curl -sf -X POST http://sonarqube:9000/api/user_tokens/generate \
+           -u "admin:Sonaradminpassword1!" \
+           -d "name=scanner-$$(date +%s)" \
+           | grep -o '"token":"[^"]*"' | cut -d'"' -f4)
+       done
+       export SONAR_TOKEN
+       # project is auto-created on first analysis, no ui "create a local project" step
+       sonar-scanner \
+         -Dsonar.projectKey=project \
+         -Dsonar.projectName=project \
+         -Dsonar.sources=.
+   volumes:
+     - ./project:/usr/src
+     - ./reports:/reports
+   networks:
+     - security
+   deploy:
+     replicas: 1
+     restart_policy:
+       condition: none
+       # Swarm will not restart it after exits
+
+
+
+# https://hub.docker.com/_/postgres/tags
+
+ postgressonar:
+   image: postgres:19.0
+
+   container_name: postgressonar
+   hostname: postgressonar
+
+   environment:
+     POSTGRES_DB: sonarqube
+     POSTGRES_USER: sonar
+     POSTGRES_PASSWORD: "CHANGE_ME_SONAR_PASSWORD"
+   tmpfs:
+     - /var/lib/postgresql
+   networks:
+     - security
+   deploy:
+     replicas: 1
+
+
+##################################
