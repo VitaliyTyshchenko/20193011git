@@ -1,0 +1,39 @@
+LOOK SPEC
+-----------------------------------------------------------
+Window
+    BorderLayout: banner NORTH, center panel CENTER, footer SOUTH.
+    Size 700 x 510, centered on screen, close = EXIT_ON_CLOSE.
+    Icon: setIconImage(color wheel, see below).
+
+Spectrum banner (top panel)
+    Height 34 px, padding 4 14 4 14.
+    7 equal vertical bands left to right. Band i is a GradientPaint from color i to color i+1;
+    the last band is flat red.
+    Colors: #9001CF, #480086, #0000FF, #00C800, #FFFF00, #FF8000, #FF0000.
+    Overlay: white, bold Arial 20 pt label, centered horizontally and vertically, antialiased text.
+
+Window icon
+    32x32 BufferedImage (TYPE_INT_ARGB) as a color wheel: 7 equal pie wedges (Arc2D.PIE),
+    clockwise from top (start 90 degrees, extent -360/7), antialiased.
+    Colors: indigo #4B0082, violet #9400D3, red #FF0000, orange #FF7F00,
+    yellow #FFFF00, green #00C800, blue #0000FF.
+
+Center panel (BorderLayout)
+    NORTH: control panel, background #E3E3E3, padding 18 12 12 12, GridBagLayout, cell insets 6.
+        Row 1: label "Input"  | read-only text field (stretches) | button "Open"
+        Row 2: label "Output" | read-only text field (stretches) | button "Save result as..."
+               (Output looks exactly like Input: same label style, no colon, same field background.)
+        Row 3: button "Extract" centered, 120 x 28, disabled until an input file is selected.
+        Labels: Segoe UI bold 15 pt. Side buttons: 140 x 28.
+    CENTER: read-only JTextArea, monospaced 12 pt, inside a JScrollPane (white, fills remaining space).
+
+Footer (bottom panel)
+    Background #E3E3E3, FlowLayout right-aligned (hgap 14, vgap 4).
+    Label: Segoe UI italic 12 pt, color #444444.
+
+Behavior
+    Open: JFileChooser starting at the current directory (user.dir), files only; fills Input,
+          pre-fills Output as <current dir>\<inputname>.txt, enables Extract.
+    Save result as...: JFileChooser starting at the current directory, .txt filter, forces .txt extension.
+    Extract: run work in SwingWorker (wait cursor, button disabled meanwhile), show report in the text area,
+             write report to the Output .txt, show "Saved: <path>" at the end, show errors in the text area.
